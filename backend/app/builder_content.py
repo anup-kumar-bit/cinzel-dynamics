@@ -1,4 +1,5 @@
 import json
+import re
 import uuid
 
 import nh3
@@ -17,10 +18,24 @@ MAX_REVISIONS = 20
 
 _ALLOWED_TAGS = {
     "p", "br", "span", "strong", "b", "em", "i", "u", "s", "a", "ul", "ol", "li",
-    "h1", "h2", "h3", "h4", "blockquote", "pre", "code", "sub", "sup", "div",
+    "h1", "h2", "h3", "h4", "blockquote", "pre", "code", "sub", "sup", "div", "img",
 }
-_ALLOWED_ATTRS = {"*": {"class", "style"}, "a": {"href", "target"}, "li": {"data-list"}, "pre": {"spellcheck"}}
+_ALLOWED_ATTRS = {
+    "*": {"class", "style"},
+    "a": {"href", "target"},
+    "img": {"src", "alt", "title", "width", "height"},
+    "li": {"data-list"},
+    "pre": {"spellcheck"},
+}
 _ALLOWED_STYLES = {"color", "background-color", "text-align"}
+_DATA_IMAGE = re.compile(r"data:image/(png|jpe?g|gif|webp);base64,", re.I)
+
+
+def _filter_attr(tag: str, attr: str, value: str):
+    # data: URLs only for images pasted inline into older pages.
+    if value.strip().lower().startswith("data:") and not (tag == "img" and attr == "src" and _DATA_IMAGE.match(value.strip())):
+        return None
+    return value
 
 
 def clean_html(html: str) -> str:
@@ -28,8 +43,9 @@ def clean_html(html: str) -> str:
         html,
         tags=_ALLOWED_TAGS,
         attributes=_ALLOWED_ATTRS,
+        attribute_filter=_filter_attr,
         filter_style_properties=_ALLOWED_STYLES,
-        url_schemes={"http", "https", "mailto", "tel"},
+        url_schemes={"http", "https", "mailto", "tel", "data"},
     )
 
 
