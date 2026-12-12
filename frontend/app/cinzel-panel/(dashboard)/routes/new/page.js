@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { saveRoute } from '@/lib/cinzelPanel/db'
-import { SERVICE_TEMPLATES } from '@/app/_shared/service-templates/registry'
+import { defaultPage } from '@/app/_shared/sections/templates'
 import { ErrorBanner, Spinner } from '../../../_lib/PanelUI'
 
 export default function NewRoutePage() {
@@ -15,15 +15,14 @@ export default function NewRoutePage() {
   const createDraft = useCallback(() => {
     setError('')
 
-    const template = SERVICE_TEMPLATES[0]
     const slug = `new-page-${Date.now().toString(36)}`
 
     saveRoute({
       slug,
       navName: 'New page',
       title: 'New page',
-      template: template.id,
-      content: template.defaultContent,
+      template: 'custom',
+      content: { version: 3, sections: defaultPage() },
       status: 'draft',
     })
       .then((route) => {

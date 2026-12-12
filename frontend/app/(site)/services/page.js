@@ -2,12 +2,11 @@ import Link from 'next/link'
 import { listPublishedRoutes } from '@/lib/cinzelPanel/db'
 
 export const metadata = {
-  title: 'Services',
+  title: { absolute: 'Services | Cinzel Dynamics' },
+  alternates: { canonical: '/services' },
 }
 
-// Real index of the published service pages — a server component like
-// /services/[slug], so it lists whatever is actually live rather than the
-// template gallery under /services/preview.
+// Index of the published service pages.
 export default async function ServicesIndexPage() {
   const services = await listPublishedRoutes()
 

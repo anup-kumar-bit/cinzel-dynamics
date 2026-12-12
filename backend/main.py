@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.routers import apps, auth, blog, categories, demo, portfolio_stats, routes, websites
+from app.routers import apps, auth, blog, builder, categories, demo, portfolio_stats, routes, websites
 
 logger = logging.getLogger("cinzel_api")
 
@@ -55,6 +55,7 @@ app.include_router(categories.router)
 app.include_router(demo.router)
 app.include_router(websites.router)
 app.include_router(portfolio_stats.router)
+app.include_router(builder.router)
 
 
 @app.get("/health")

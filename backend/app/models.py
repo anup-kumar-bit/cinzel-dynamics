@@ -3,7 +3,7 @@ import uuid
 from sqlalchemy import CheckConstraint, Column, DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, text
 
 from .database import Base
 
@@ -72,6 +72,7 @@ class Route(Base):
     # on the frontend for the exact per-template fields. Image fields inside
     # (heroImage, sections[].image) store { "url": str, "public_id": str }.
     content = Column(JSONB, nullable=False, default=dict)
+    seo = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
     status = Column(String, nullable=False, default="draft")
     sort_order = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -118,6 +119,7 @@ class BlogPost(Base):
     # [{ "type": "paragraph"|"heading"|"quote"|"image", "text": str,
     #    "image": { "url": str, "public_id": str } | None, "caption": str }]
     content = Column(JSONB, nullable=False, default=list)
+    seo = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
     status = Column(String, nullable=False, default="draft")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -135,4 +137,37 @@ class DemoRequest(Base):
     company = Column(String, nullable=True)
     phone = Column(String, nullable=True)
     message = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MediaAsset(Base):
+    __tablename__ = "media_assets"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    url = Column(String, nullable=False)
+    public_id = Column(String, nullable=False)
+    filename = Column(String, nullable=False, default="")
+    width = Column(Integer, nullable=True)
+    height = Column(Integer, nullable=True)
+    bytes = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContentRevision(Base):
+    __tablename__ = "content_revisions"
+    __table_args__ = (CheckConstraint("entity_type IN ('route', 'blog')", name="ck_content_revisions_entity"),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    entity_type = Column(String, nullable=False)
+    entity_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    content = Column(JSONB, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SavedSection(Base):
+    __tablename__ = "saved_sections"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String, nullable=False)
+    section = Column(JSONB, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

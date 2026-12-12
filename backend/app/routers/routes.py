@@ -1,84 +1,49 @@
-import json
 import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from starlette.datastructures import UploadFile
 
-from ..cloudinary_utils import delete_image, upload_image
+from ..builder_content import clean_sections, parse_form_data, record_revision
+from ..cloudinary_utils import delete_image
 from ..database import get_db
-from ..models import AdminUser, Route
+from ..models import AdminUser, ContentRevision, Route
 from ..schemas import RouteIn, RouteOut
 from ..security import get_current_admin
 
 router = APIRouter(tags=["routes"])
 
 
-async def _parse_route_form(request: Request) -> tuple[RouteIn, dict[str, UploadFile]]:
-    """Same convention as apps: a `data` JSON field plus files under
-    `hero_image` (feature-split) or `section_{index}` (story) for whichever
-    image slots are new picks. card-grid has none — its card icons are
-    iconify class strings, not uploads. No separate upload endpoint."""
+async def _parse_route_form(request: Request) -> RouteIn:
     form = await request.form()
     raw = form.get("data")
     if raw is None:
         raise HTTPException(status_code=422, detail="Missing 'data' field")
-    payload = RouteIn.model_validate(json.loads(raw))
-    files = {key: value for key, value in form.multi_items() if isinstance(value, UploadFile)}
-    return payload, files
+    return parse_form_data(RouteIn, raw)
 
 
-def _existing_image(content: dict | None, *path) -> dict | None:
-    """Digs an {url, public_id} object out of a previously-saved content
-    blob, following `path` through nested dict/list keys."""
-    node = content or {}
-    for key in path:
-        if isinstance(node, list):
-            if not isinstance(key, int) or key >= len(node):
-                return None
-            node = node[key]
-        elif isinstance(node, dict):
-            node = node.get(key)
-        else:
-            return None
-    return node if isinstance(node, dict) and "public_id" in node else None
-
-
-async def _apply_route_uploads(payload: RouteIn, files: dict[str, UploadFile], existing: Route | None) -> dict:
-    content = dict(payload.content)
-    old_content = existing.content if existing else {}
-
-    if payload.template == "feature-split" and "hero_image" in files:
-        old = _existing_image(old_content, "heroImage")
-        if old:
-            await delete_image(old["public_id"])
-        url, public_id = await upload_image(files["hero_image"], folder="routes/hero")
-        content["heroImage"] = {"url": url, "public_id": public_id}
-
-    elif payload.template == "story":
-        sections = content.get("sections", [])
-        for index, section in enumerate(sections):
-            file_key = f"section_{index}"
-            if file_key not in files:
-                continue
-            old = _existing_image(old_content, "sections", index, "image")
-            if old:
-                await delete_image(old["public_id"])
-            url, public_id = await upload_image(files[file_key], folder="routes/sections")
-            section["image"] = {"url": url, "public_id": public_id}
-        content["sections"] = sections
-
+def _route_fields(payload: RouteIn) -> dict:
+    sections = payload.content.get("sections")
     return {
         "slug": payload.slug,
         "nav_name": payload.nav_name,
         "title": payload.title,
-        "template": payload.template,
-        "content": content,
+        "template": "custom",
+        "content": {"version": 3, "sections": clean_sections(sections if isinstance(sections, list) else [])},
+        "seo": payload.seo.model_dump(),
         "status": payload.status,
         "sort_order": payload.sort_order,
     }
+
+
+async def _delete_legacy_images(content: dict | None) -> None:
+    """Pages from the retired templates own their uploads; builder pages use the shared media library."""
+    content = content or {}
+    images = [content.get("heroImage")] + [s.get("image") for s in content.get("sections") or [] if isinstance(s, dict)]
+    for image in images:
+        if isinstance(image, dict) and image.get("public_id"):
+            await delete_image(image["public_id"])
 
 
 @router.get("/routes", response_model=list[RouteOut])
@@ -104,9 +69,8 @@ def _conflict_detail(exc: IntegrityError, slug: str) -> str:
 async def create_route(
     request: Request, db: Session = Depends(get_db), _admin: AdminUser = Depends(get_current_admin)
 ):
-    payload, files = await _parse_route_form(request)
-    fields = await _apply_route_uploads(payload, files, existing=None)
-    route = Route(**fields)
+    payload = await _parse_route_form(request)
+    route = Route(**_route_fields(payload))
     db.add(route)
     try:
         db.commit()
@@ -128,8 +92,10 @@ async def update_route(
     if not route:
         raise HTTPException(status_code=404, detail="Route not found")
 
-    payload, files = await _parse_route_form(request)
-    fields = await _apply_route_uploads(payload, files, existing=route)
+    payload = await _parse_route_form(request)
+    fields = _route_fields(payload)
+    if fields["content"] != route.content:
+        record_revision(db, "route", route.id, {"template": route.template, "content": route.content})
     for key, value in fields.items():
         setattr(route, key, value)
     try:
@@ -176,14 +142,10 @@ async def delete_route(
     if not route:
         raise HTTPException(status_code=404, detail="Route not found")
 
-    hero = _existing_image(route.content, "heroImage")
-    if hero:
-        await delete_image(hero["public_id"])
-    for index, _section in enumerate((route.content or {}).get("sections", [])):
-        image = _existing_image(route.content, "sections", index, "image")
-        if image:
-            await delete_image(image["public_id"])
+    if route.template != "custom":
+        await _delete_legacy_images(route.content)
 
+    db.query(ContentRevision).filter(ContentRevision.entity_type == "route", ContentRevision.entity_id == route.id).delete()
     db.delete(route)
     db.commit()
     return None

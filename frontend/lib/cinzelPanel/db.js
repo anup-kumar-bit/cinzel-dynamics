@@ -214,21 +214,30 @@ export async function savePortfolioStats(stats) {
 
 // ---------- Routes ----------
 
-function normalizeImage(image) {
-  if (!image) return null
-  return { url: image.url, publicId: image.public_id }
+export function normalizeSeo(s) {
+  return {
+    title: s?.title ?? '',
+    description: s?.description ?? '',
+    focusKeyword: s?.focus_keyword ?? '',
+    canonical: s?.canonical ?? '',
+    ogImage: s?.og_image_url ? { url: s.og_image_url } : null,
+    noindex: !!s?.noindex,
+    nofollow: !!s?.nofollow,
+  }
 }
 
-function normalizeRouteContent(template, content) {
-  if (!content) return content
-  const next = { ...content }
-  if (template === 'feature-split' && next.heroImage) {
-    next.heroImage = normalizeImage(next.heroImage)
+function denormalizeSeo(s) {
+  const seo = normalizeSeo(null)
+  Object.assign(seo, s)
+  return {
+    title: seo.title,
+    description: seo.description,
+    focus_keyword: seo.focusKeyword,
+    canonical: seo.canonical,
+    og_image_url: seo.ogImage?.url ?? '',
+    noindex: seo.noindex,
+    nofollow: seo.nofollow,
   }
-  if (template === 'story' && Array.isArray(next.sections)) {
-    next.sections = next.sections.map((section) => ({ ...section, image: normalizeImage(section.image) }))
-  }
-  return next
 }
 
 function normalizeRoute(r) {
@@ -238,7 +247,8 @@ function normalizeRoute(r) {
     navName: r.nav_name,
     title: r.title,
     template: r.template,
-    content: normalizeRouteContent(r.template, r.content),
+    content: r.content,
+    seo: normalizeSeo(r.seo),
     status: r.status,
     order: r.sort_order,
     createdAt: r.created_at,
@@ -284,32 +294,20 @@ export async function getRouteBySlug(slug) {
   }
 }
 
+// Every route is a page-builder page; older template pages are converted in the editor before saving.
 export async function saveRoute(route) {
   const formData = new FormData()
-
-  if (route.template === 'feature-split' && isPending(route.content?.heroImage)) {
-    formData.append('hero_image', await dataUrlToBlob(route.content.heroImage.url), 'hero-image')
-  }
-  if (route.template === 'story' && Array.isArray(route.content?.sections)) {
-    for (const [index, section] of route.content.sections.entries()) {
-      if (isPending(section.image)) {
-        formData.append(`section_${index}`, await dataUrlToBlob(section.image.url), 'section')
-      }
-    }
-  }
-
-  const content = prepareRouteContentForSave(route.template, route.content)
-
   formData.append(
     'data',
     JSON.stringify({
       slug: route.slug,
       nav_name: route.navName,
       title: route.title,
-      template: route.template,
+      template: 'custom',
       status: route.status,
       sort_order: route.order ?? 0,
-      content,
+      content: { version: 3, sections: route.content?.sections ?? [] },
+      seo: denormalizeSeo(route.seo),
     }),
   )
 
@@ -317,22 +315,6 @@ export async function saveRoute(route) {
     ? await apiFetch(`/routes/${route.id}`, { method: 'PUT', body: formData })
     : await apiFetch('/routes', { method: 'POST', body: formData })
   return normalizeRoute(saved)
-}
-
-function prepareRouteContentForSave(template, content) {
-  const next = { ...(content ?? {}) }
-
-  if (template === 'feature-split') {
-    next.heroImage = isPending(next.heroImage) ? null : denormalizeImage(next.heroImage)
-  }
-  if (template === 'story' && Array.isArray(next.sections)) {
-    next.sections = next.sections.map((section) => ({
-      ...section,
-      image: isPending(section.image) ? null : denormalizeImage(section.image),
-    }))
-  }
-
-  return next
 }
 
 export async function deleteRoute(id) {
@@ -441,6 +423,7 @@ function normalizeBlogPost(p) {
     tags: p.tags ?? [],
     coverImage: p.cover_image_url ? { url: p.cover_image_url, publicId: p.cover_image_public_id } : null,
     content: p.content ?? [],
+    seo: normalizeSeo(p.seo),
     status: p.status,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
@@ -500,6 +483,7 @@ export async function saveBlogPost(post) {
       // passed by reference so the API doesn't need a fresh file to persist it.
       cover_image: post.coverImage && !isPending(post.coverImage) ? denormalizeImage(post.coverImage) : null,
       content,
+      seo: denormalizeSeo(post.seo),
       status: post.status,
     }),
   )
@@ -524,6 +508,50 @@ export async function unpublishBlogPost(id) {
   return normalizeBlogPost(saved)
 }
 
+// ---------- Page builder ----------
+
+function normalizeMedia(m) {
+  return { id: m.id, url: m.url, publicId: m.public_id, filename: m.filename, width: m.width, height: m.height, bytes: m.bytes, createdAt: m.created_at }
+}
+
+export async function listMedia() {
+  const items = await apiFetch('/media')
+  return items.map(normalizeMedia)
+}
+
+export async function uploadMedia(files) {
+  const formData = new FormData()
+  for (const file of files) formData.append('files', file, file.name)
+  const items = await apiFetch('/media', { method: 'POST', body: formData })
+  return items.map(normalizeMedia)
+}
+
+export async function deleteMedia(id) {
+  await apiFetch(`/media/${id}`, { method: 'DELETE' })
+}
+
+export async function listSavedSections() {
+  const items = await apiFetch('/saved-sections')
+  return items.map((s) => ({ id: s.id, name: s.name, section: s.section, createdAt: s.created_at }))
+}
+
+export async function createSavedSection(name, section) {
+  const s = await apiFetch('/saved-sections', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, section }),
+  })
+  return { id: s.id, name: s.name, section: s.section, createdAt: s.created_at }
+}
+
+export async function deleteSavedSection(id) {
+  await apiFetch(`/saved-sections/${id}`, { method: 'DELETE' })
+}
+
+export async function listRevisions(entityType, id) {
+  const items = await apiFetch(`/revisions/${entityType}/${id}`)
+  return items.map((r) => ({ id: r.id, content: r.content, createdAt: r.created_at }))
+}
 
 function normalizeDemoRequest(p) {
   return {

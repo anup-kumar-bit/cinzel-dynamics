@@ -440,3 +440,32 @@ body {
 
 /* Blank-template editor: same type as the published page */
 .custom-editor .ql-container { font-family: inherit; font-size: 1rem; }
+
+/* Page builder entrance animations; scroll-driven, so no JS is involved. */
+@keyframes section-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes section-up { from { opacity: 0; transform: translateY(2rem) } to { opacity: 1; transform: none } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .section-anim-fade > div:last-child { animation: section-fade linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+    .section-anim-up > div:last-child { animation: section-up linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+  }
+}
+
+/* Rich text placed by the page builder. */
+.page-rich h1, .page-rich h2, .page-rich h3 { font-family: var(--font-cinzel), serif; font-weight: 800; line-height: 1.12; letter-spacing: -0.01em; }
+.page-rich h1 { font-size: 2.6em; }
+.page-rich h2 { font-size: 1.9em; }
+.page-rich h3 { font-size: 1.25em; }
+.page-rich .ql-editor > * + * { margin-top: 0.6em; }
+.page-rich .ql-editor p { opacity: 0.85; line-height: 1.65; }
+/* Quill's own CSS hides list markers unless its editor-only spans are present. */
+.page-rich .ql-editor > :is(ul, ol) { opacity: 0.85; line-height: 1.65; }
+.page-rich .ql-editor :is(ul, ol) { padding-left: 1.4em; }
+.page-rich .ql-editor :is(ul, ol) > li { padding-left: 0.2em; }
+.page-rich .ql-editor :is(ul, ol) > li + li { margin-top: 0.3em; }
+.page-rich .ql-editor ul > li { list-style-type: disc; }
+.page-rich .ql-editor ol > li { list-style-type: decimal; }
+@container (max-width: 48rem) {
+  .page-rich h1 { font-size: 2em; }
+  .page-rich h2 { font-size: 1.6em; }
+}

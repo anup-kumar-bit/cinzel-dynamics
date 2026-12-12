@@ -18,7 +18,7 @@ const nextConfig = {
     return {
       fallback: [
         {
-          source: "/:path((?:auth|apps|websites|routes|categories|blog-posts|demo-requests|portfolio-stats|book-demo|health|public/(?:apps|websites|routes|categories|blog-posts|portfolio-stats)).*)",
+          source: "/:path((?:auth|apps|websites|routes|categories|blog-posts|demo-requests|portfolio-stats|media|saved-sections|revisions|book-demo|health|public/(?:apps|websites|routes|categories|blog-posts|portfolio-stats)).*)",
           destination: `${process.env.NEXT_PUBLIC_API_URL}/:path`,
         },
       ],

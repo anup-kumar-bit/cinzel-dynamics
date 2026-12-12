@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react'
 // Tailwind was never asked to produce.
 const DESIGN_WIDTH = 1024
 
-export default function ScaledPreview({ children }) {
+export default function ScaledPreview({ children, width = DESIGN_WIDTH }) {
   const wrapperRef = useRef(null)
   const [scale, setScale] = useState(1)
 
@@ -21,12 +21,12 @@ export default function ScaledPreview({ children }) {
     if (!wrapper) return
 
     const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width
-      setScale(width > 0 ? Math.min(1, width / DESIGN_WIDTH) : 1)
+      const available = entry.contentRect.width
+      setScale(available > 0 ? Math.min(1, available / width) : 1)
     })
     observer.observe(wrapper)
     return () => observer.disconnect()
-  }, [])
+  }, [width])
 
   return (
     <div ref={wrapperRef}>
@@ -34,7 +34,9 @@ export default function ScaledPreview({ children }) {
           with it too — the scrollable parent doesn't need a manual height calc.
           Browsers without `zoom` support just show it at full 1024px width,
           scrollable — still correct, never squeezed. */}
-      <div style={{ width: DESIGN_WIDTH, zoom: scale }}>{children}</div>
+      <div style={{ width, zoom: scale, marginInline: 'auto' }}>
+        {typeof children === 'function' ? children(scale) : children}
+      </div>
     </div>
   )
 }

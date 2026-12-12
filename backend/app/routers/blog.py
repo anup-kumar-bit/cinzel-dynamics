@@ -1,4 +1,3 @@
-import json
 import uuid
 from datetime import datetime, timezone
 
@@ -7,9 +6,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 
+from ..builder_content import clean_sections, parse_form_data, record_revision
 from ..cloudinary_utils import delete_image, upload_image
 from ..database import get_db
-from ..models import AdminUser, BlogPost, Category
+from ..models import AdminUser, ContentRevision, BlogPost, Category
 from ..schemas import BlogPostIn, BlogPostOut
 from ..security import get_current_admin
 
@@ -18,13 +18,13 @@ router = APIRouter(tags=["blog"])
 
 async def _parse_blog_form(request: Request) -> tuple[BlogPostIn, dict[str, UploadFile]]:
     """Same convention as routes/apps: a `data` JSON field plus files under
-    `cover_image` and `block_{index}` for whichever image slots are new
-    picks. Existing images are passed through by reference in `data`."""
+    `cover_image` when the cover is a new pick. Body images come from the
+    media library, so they arrive as plain URLs inside `content`."""
     form = await request.form()
     raw = form.get("data")
     if raw is None:
         raise HTTPException(status_code=422, detail="Missing 'data' field")
-    payload = BlogPostIn.model_validate(json.loads(raw))
+    payload = parse_form_data(BlogPostIn, raw)
     files = {key: value for key, value in form.multi_items() if isinstance(value, UploadFile)}
     return payload, files
 
@@ -51,7 +51,6 @@ def _existing_block_image(content: list | None, index: int) -> dict | None:
 
 
 async def _apply_blog_uploads(payload: BlogPostIn, files: dict[str, UploadFile], existing: BlogPost | None) -> dict:
-    old_content = existing.content if existing else []
     cover_url = existing.cover_image_url if existing else None
     cover_public_id = existing.cover_image_public_id if existing else None
 
@@ -65,17 +64,7 @@ async def _apply_blog_uploads(payload: BlogPostIn, files: dict[str, UploadFile],
     else:
         cover_url, cover_public_id = None, None
 
-    content = [block.model_dump() for block in payload.content]
-    for index, block in enumerate(content):
-        file_key = f"block_{index}"
-        if block.get("type") != "image":
-            continue
-        if file_key in files:
-            old = _existing_block_image(old_content, index)
-            if old:
-                await delete_image(old["public_id"])
-            url, public_id = await upload_image(files[file_key], folder="blog/body")
-            block["image"] = {"url": url, "public_id": public_id}
+    content = clean_sections(payload.content)
 
     return {
         "slug": payload.slug,
@@ -87,6 +76,7 @@ async def _apply_blog_uploads(payload: BlogPostIn, files: dict[str, UploadFile],
         "cover_image_url": cover_url,
         "cover_image_public_id": cover_public_id,
         "content": content,
+        "seo": payload.seo.model_dump(),
         "status": payload.status,
     }
 
@@ -136,6 +126,8 @@ async def update_blog_post(
     payload, files = await _parse_blog_form(request)
     _validate_category_id(db, payload.category_id, previous_category_id=post.category_id)
     fields = await _apply_blog_uploads(payload, files, existing=post)
+    if fields["content"] != post.content:
+        record_revision(db, "blog", post.id, post.content)
     for key, value in fields.items():
         setattr(post, key, value)
     try:
@@ -189,6 +181,7 @@ async def delete_blog_post(
         if image:
             await delete_image(image["public_id"])
 
+    db.query(ContentRevision).filter(ContentRevision.entity_type == "blog", ContentRevision.entity_id == post.id).delete()
     db.delete(post)
     db.commit()
     return None

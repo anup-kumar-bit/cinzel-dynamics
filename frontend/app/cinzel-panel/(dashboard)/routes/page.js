@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { deleteRoute, listRoutes, publishRoute, unpublishRoute } from '@/lib/cinzelPanel/db'
-import { getTemplate } from '@/app/_shared/service-templates/registry'
 import {
   EmptyState,
   ErrorBanner,
@@ -100,7 +99,7 @@ export default function RoutesListPage() {
       <PageHeader
         icon="icon-[lucide--layout-template]"
         title="Service routes"
-        description="Dynamic pages built from a template. They go live under /services once published."
+        description="Pages made with the page builder. They go live under /services once published."
         actions={
           <Link href="/cinzel-panel/routes/new" className="btn btn-neutral btn-sm gap-1.5 rounded-lg px-4">
             <span aria-hidden="true" className="icon-[lucide--plus] size-3.5" />
@@ -139,13 +138,13 @@ export default function RoutesListPage() {
               </Link>
             }
           >
-            Create one, pick a template, then publish it to see it on the site.
+            Create one, build it with the page builder, then publish it to see it on the site.
           </EmptyState>
         ) : (
           <>
             <div className="hidden items-center gap-4 border-b border-base-300 bg-base-200/40 px-6 py-2.5 sm:flex">
               <Label className="flex-1">Page</Label>
-              <Label className="w-32">Template</Label>
+              <Label className="w-32">Search</Label>
               <Label className="w-24">Status</Label>
               <span className="w-48" />
             </div>
@@ -168,7 +167,7 @@ export default function RoutesListPage() {
                     </span>
                   </span>
 
-                  <span className="w-32 text-xs text-base-content/55">{getTemplate(route.template).label}</span>
+                  <span className="w-32 text-xs text-base-content/55">{route.seo?.noindex ? 'Hidden (noindex)' : 'Indexed'}</span>
 
                   <span className="w-24">
                     <StatusChip status={route.status} />

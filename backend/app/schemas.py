@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 # ---------- Auth ----------
 
@@ -118,6 +118,33 @@ class PortfolioStatsOut(BaseModel):
     updated_at: Optional[datetime] = None
 
 
+# ---------- SEO ----------
+
+
+class PageSeo(BaseModel):
+    title: str = Field("", max_length=120)
+    description: str = Field("", max_length=320)
+    focus_keyword: str = Field("", max_length=80)
+    canonical: str = Field("", max_length=500)
+    og_image_url: str = Field("", max_length=1000)
+    noindex: bool = False
+    nofollow: bool = False
+
+    @field_validator("title", "description", "focus_keyword")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("canonical", "og_image_url")
+    @classmethod
+    def _url_or_path(cls, value: str) -> str:
+        value = value.strip()
+        is_path = value.startswith("/") and not value.startswith("//")
+        if value and not is_path and not value.startswith(("https://", "http://")):
+            raise ValueError("Use a full https:// link or a path starting with /")
+        return value
+
+
 # ---------- Routes ----------
 
 
@@ -125,8 +152,9 @@ class RouteIn(BaseModel):
     slug: str
     nav_name: str
     title: str
-    template: Literal["feature-split", "story", "card-grid", "custom"]
+    template: Literal["custom"] = "custom"
     content: dict = Field(default_factory=dict)
+    seo: PageSeo = Field(default_factory=PageSeo)
     status: Literal["draft", "published"] = "draft"
     sort_order: int = 0
 
@@ -140,6 +168,7 @@ class RouteOut(BaseModel):
     title: str
     template: str
     content: dict
+    seo: dict = Field(default_factory=dict)
     status: str
     sort_order: int
     created_at: datetime
@@ -208,13 +237,7 @@ class BlogImage(BaseModel):
     public_id: Optional[str] = None
 
 
-class BlogBlock(BaseModel):
-    type: Literal["paragraph", "heading", "quote", "image"]
-    text: str = ""
-    image: Optional[BlogImage] = None
-    caption: str = ""
-
-
+# Builder sections; legacy posts may still hold {type: "paragraph", text} blocks.
 class BlogPostIn(BaseModel):
     slug: str
     title: str
@@ -223,7 +246,8 @@ class BlogPostIn(BaseModel):
     category_id: Optional[UUID] = None
     tags: List[str] = Field(default_factory=list)
     cover_image: Optional[BlogImage] = None
-    content: List[BlogBlock] = Field(default_factory=list)
+    content: List[dict] = Field(default_factory=list)
+    seo: PageSeo = Field(default_factory=PageSeo)
     status: Literal["draft", "published"] = "draft"
 
 
@@ -239,11 +263,50 @@ class BlogPostOut(BaseModel):
     tags: List[str]
     cover_image_url: Optional[str] = None
     cover_image_public_id: Optional[str] = None
-    content: List[BlogBlock]
+    content: List[dict]
+    seo: dict = Field(default_factory=dict)
     status: str
     created_at: datetime
     updated_at: datetime
     published_at: Optional[datetime] = None
+
+
+# ---------- Page builder ----------
+
+
+class MediaAssetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    url: str
+    public_id: str
+    filename: str
+    width: Optional[int] = None
+    height: Optional[int] = None
+    bytes: Optional[int] = None
+    created_at: datetime
+
+
+class SavedSectionIn(BaseModel):
+    name: str
+    section: dict
+
+
+class SavedSectionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    section: dict
+    created_at: datetime
+
+
+class RevisionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    content: dict | list
+    created_at: datetime
 
 
 # ---------- Demo request ----------

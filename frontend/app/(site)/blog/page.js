@@ -5,7 +5,8 @@ import BlogHeroBackdrop from './BlogHeroBackdrop'
 import { formatDate } from './blogUtils'
 
 export const metadata = {
-  title: 'Blog',
+  title: { absolute: 'Blog | Cinzel Dynamics' },
+  alternates: { canonical: '/blog' },
 }
 
 // Picking a parent category shows posts filed under it directly as well as

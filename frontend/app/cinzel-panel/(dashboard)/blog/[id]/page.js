@@ -3,16 +3,17 @@
 import { use, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import dynamic from 'next/dynamic'
 import { getBlogPost, listCategories, publishBlogPost, saveBlogPost, unpublishBlogPost } from '@/lib/cinzelPanel/db'
 import { readFileAsDataUrl } from '../../../_lib/fileToDataUrl'
-import 'react-quill-new/dist/quill.snow.css'
+import Builder from '../../../_lib/builder/Builder'
+import RevisionsDialog from '../../../_lib/builder/RevisionsDialog'
+import SeoPanel from '../../../_lib/builder/SeoPanel'
+import { toSections } from '@/app/_shared/sections/content'
 import {
   ErrorBanner,
   Field,
   FileButton,
   Label,
-  Panel,
   Spinner,
   StatusChip,
   inputClass,
@@ -22,39 +23,9 @@ import {
   useToast,
 } from '../../../_lib/PanelUI'
 
-const ReactQuill = dynamic(
-  () => import('react-quill-new').then((mod) => mod.default),
-  { ssr: false, loading: () => <p className="p-4 text-base-content/45">Loading editor…</p> },
-)
-
-const QUILL_MODULES = {
-  toolbar: [
-    [{ header: [1, 2, 3, false] }],
-    [{ 'size': ['small', false, 'large', 'huge'] }],
-    [{ color: [] }, { background: [] }],
-    ['bold', 'italic', 'underline', 'strike'],
-    [{ list: 'ordered' }, { list: 'bullet' }, { indent: '-1' }, { indent: '+1' }],
-    ['link', 'image', 'code-block'],
-    ['clean'],
-  ],
+function forEditor(post) {
+  return { ...post, categoryId: post.category?.id ?? null, content: toSections(post.content) }
 }
-
-const QUILL_FORMATS = [
-  'header',
-  'font',
-  'size',
-  'bold',
-  'italic',
-  'underline',
-  'strike',
-  'blockquote',
-  'list',
-  'link',
-  'image',
-  'code-block',
-  'color',
-  'background',
-]
 
 function updateField(setPost, field, value) {
   setPost((p) => ({ ...p, [field]: value }))
@@ -69,6 +40,7 @@ export default function BlogEditorPage({ params }) {
   const [savedAt, setSavedAt] = useState(null)
   const [categories, setCategories] = useState(null)
   const [categoriesError, setCategoriesError] = useState('')
+  const [historyOpen, setHistoryOpen] = useState(false)
   const { confirm, confirmDialog } = useConfirm()
   const { showToast, toastNode } = useToast()
 
@@ -80,7 +52,7 @@ export default function BlogEditorPage({ params }) {
       }
       // The API returns the assigned category as a nested object; the form
       // edits a plain categoryId instead, same as every other field.
-      setPost({ ...found, categoryId: found.category?.id ?? null })
+      setPost(forEditor(found))
     })
   }, [id, router])
 
@@ -103,7 +75,7 @@ export default function BlogEditorPage({ params }) {
     setError('')
     try {
       const saved = await saveBlogPost(next)
-      setPost({ ...saved, categoryId: saved.category?.id ?? null })
+      setPost(forEditor(saved))
       setSavedAt(Date.now())
       return saved
     } catch (err) {
@@ -139,7 +111,7 @@ export default function BlogEditorPage({ params }) {
     setSaving(true)
     try {
       const updated = await (publishing ? publishBlogPost(saved.id) : unpublishBlogPost(saved.id))
-      setPost(updated)
+      setPost(forEditor(updated))
       showToast(publishing ? 'Post is live' : 'Post unpublished')
     } catch (err) {
       setError(err.message || 'Something went wrong')
@@ -172,6 +144,15 @@ export default function BlogEditorPage({ params }) {
           </div>
 
           <StatusChip status={post.status} />
+
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(true)}
+            className="btn btn-ghost btn-sm gap-1.5 rounded-lg px-3 font-medium text-base-content/60"
+          >
+            <span aria-hidden="true" className="icon-[lucide--history] size-3.5" />
+            History
+          </button>
 
           {savedAt && !saving ? (
             <span className="hidden items-center gap-1.5 text-[11px] text-base-content/45 sm:flex">
@@ -207,9 +188,13 @@ export default function BlogEditorPage({ params }) {
 
       {error ? <ErrorBanner className="mb-6">{error}</ErrorBanner> : null}
 
-      <div className="grid gap-6 xl:grid-cols-[40rem_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-6">
-          <Panel icon="icon-[lucide--settings-2]" title="Post details" bodyClassName="flex flex-col gap-5 p-6">
+      <Builder
+        sections={post.content}
+        onChange={(content) => setPost((p) => ({ ...p, content }))}
+        pageTitle="Post settings"
+        notify={showToast}
+        pagePanel={
+          <>
             <Field label="Title">
               <input
                 type="text"
@@ -274,56 +259,71 @@ export default function BlogEditorPage({ params }) {
                 className={inputClass}
               />
             </Field>
-          </Panel>
-
-          <Panel icon="icon-[lucide--image]" title="Cover image" bodyClassName="p-6">
-            <div className="flex items-center gap-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
-              {post.coverImage ? (
-                <img
-                  src={post.coverImage.url}
-                  alt=""
-                  className="h-16 w-24 shrink-0 rounded-md border border-base-300 object-cover"
-                />
-              ) : (
-                <span className="flex h-16 w-24 shrink-0 items-center justify-center rounded-md border border-dashed border-base-300 bg-base-100">
-                  <span aria-hidden="true" className="icon-[lucide--image] size-4 text-base-content/25" />
-                </span>
-              )}
-
-              <div className="flex flex-1 items-center justify-end gap-2">
-                <FileButton label={post.coverImage ? 'Replace' : 'Upload'} onChange={handleCoverImage} />
+            <div>
+              <Label>Cover image</Label>
+              <div className="mt-1.5 flex items-center gap-3 rounded-lg border border-base-300 bg-base-200/30 p-3">
                 {post.coverImage ? (
-                  <button
-                    type="button"
-                    onClick={() => updateField(setPost, 'coverImage', null)}
-                    aria-label="Remove cover image"
-                    className="cursor-pointer p-1 text-base-content/35 transition hover:text-rose-600"
-                  >
-                    <span aria-hidden="true" className="icon-[lucide--x] size-4" />
-                  </button>
-                ) : null}
+                  <img
+                    src={post.coverImage.url}
+                    alt=""
+                    className="h-16 w-24 shrink-0 rounded-md border border-base-300 object-cover"
+                  />
+                ) : (
+                  <span className="flex h-16 w-24 shrink-0 items-center justify-center rounded-md border border-dashed border-base-300 bg-base-100">
+                    <span aria-hidden="true" className="icon-[lucide--image] size-4 text-base-content/25" />
+                  </span>
+                )}
+
+                <div className="flex flex-1 items-center justify-end gap-2">
+                  <FileButton label={post.coverImage ? 'Replace' : 'Upload'} onChange={handleCoverImage} />
+                  {post.coverImage ? (
+                    <button
+                      type="button"
+                      onClick={() => updateField(setPost, 'coverImage', null)}
+                      aria-label="Remove cover image"
+                      className="cursor-pointer p-1 text-base-content/35 transition hover:text-rose-600"
+                    >
+                      <span aria-hidden="true" className="icon-[lucide--x] size-4" />
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
-          </Panel>
-        </div>
-
-        <div className="min-w-0">
-          <Panel icon="icon-[lucide--text]" title="Content" bodyClassName="p-0">
-             <div className="min-w-0 w-full max-w-full overflow-hidden">
-
-            <ReactQuill
-              value={post.content?.[0]?.text ?? ''}
-              onChange={(html) => updateField(setPost, 'content', [{ type: 'paragraph', text: html }])}
-              placeholder="Write your article…"
-              theme="snow"
-              modules={QUILL_MODULES}
-              formats={QUILL_FORMATS}
-              className="h-[56rem]"
+            {post.status === 'published' ? (
+              <a href={`/blog/${post.slug}`} target="_blank" rel="noreferrer" className="btn btn-outline btn-sm gap-1.5 rounded-lg border-base-300">
+                Open live post
+                <span aria-hidden="true" className="icon-[lucide--external-link] size-3.5" />
+              </a>
+            ) : null}
+            <SeoPanel
+              seo={post.seo}
+              onChange={(seo) => updateField(setPost, 'seo', seo)}
+              sections={post.content}
+              pageTitle={post.title}
+              pageDescription={post.excerpt}
+              titleTemplate="%s | Blog"
+              path={`/blog/${post.slug || '…'}`}
+              defaultImage={post.coverImage?.url}
+              defaultImageLabel={post.coverImage ? 'the cover image' : 'the site default image'}
+              titleIsH1
             />
-             </div>
-          </Panel>
-        </div>
-      </div>
+          </>
+        }
+      />
+
+      {historyOpen ? (
+        <RevisionsDialog
+          entityType="blog"
+          id={post.id}
+          describe={(rev) => `${toSections(rev).length} sections`}
+          onClose={() => setHistoryOpen(false)}
+          onRestore={(rev) => {
+            setPost((p) => ({ ...p, content: toSections(rev) }))
+            setHistoryOpen(false)
+            showToast('Version loaded. Save to keep it')
+          }}
+        />
+      ) : null}
 
       {confirmDialog}
       {toastNode}

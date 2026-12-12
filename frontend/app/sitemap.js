@@ -17,14 +17,14 @@ export default async function sitemap() {
     { url: `${baseUrl}/trust`, changeFrequency: 'yearly', priority: 0.7 },
   ].map((page) => ({ lastModified: new Date(), ...page }))
 
-  const servicePages = routes.map((route) => ({
+  const servicePages = routes.filter((route) => !route.seo?.noindex).map((route) => ({
     url: `${baseUrl}/services/${route.slug}`,
     lastModified: route.updatedAt ? new Date(route.updatedAt) : new Date(),
     changeFrequency: 'monthly',
     priority: 0.7,
   }))
 
-  const blogPages = posts.map((post) => ({
+  const blogPages = posts.filter((post) => !post.seo?.noindex).map((post) => ({
     url: `${baseUrl}/blog/${post.slug}`,
     lastModified: post.updatedAt ? new Date(post.updatedAt) : new Date(),
     changeFrequency: 'weekly',
